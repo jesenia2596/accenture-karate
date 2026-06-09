@@ -1,0 +1,10 @@
+{
+  "title": "QA_Automation_Product",
+  "price": 199,
+  "description": "A product created by QA automation tests for validation purposes",
+  "categoryId": 1,
+  "images": [
+    "https://placeimg.com/640/480/tech",
+    "https://placeimg.com/640/480/tech"
+  ]
+}

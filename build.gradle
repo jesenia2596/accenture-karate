@@ -1,0 +1,113 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.platzi.qa'
+version = '1.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+repositories {
+    mavenCentral()
+}
+
+ext {
+    karateVersion      = '1.4.1'
+    cucumberVersion    = '7.15.0'
+    junitVersion       = '5.10.1'
+    slf4jVersion       = '2.0.9'
+}
+
+dependencies {
+    // Karate core (includes HTTP client + Gherkin engine)
+    testImplementation "com.intuit.karate:karate-junit5:${karateVersion}"
+
+    // Cucumber reporting (master report across all suites)
+    testImplementation "net.masterthought:cucumber-reporting:5.7.8"
+
+    // JUnit 5
+    testImplementation "org.junit.jupiter:junit-jupiter-api:${junitVersion}"
+    testRuntimeOnly    "org.junit.jupiter:junit-jupiter-engine:${junitVersion}"
+
+    // Logging
+    testImplementation "org.slf4j:slf4j-simple:${slf4jVersion}"
+}
+
+sourceSets {
+    test {
+        resources {
+            srcDirs = ['src/test/resources']
+        }
+    }
+}
+
+test {
+    useJUnitPlatform()
+
+    // Parallelism: one thread per feature file
+    systemProperty 'karate.options', System.getProperty('karate.options', '')
+    systemProperty 'karate.env',     System.getProperty('karate.env', 'dev')
+
+    // Forward -Dtags=... to filter by tag
+    def tags = System.getProperty('tags')
+    if (tags) {
+        systemProperty 'karate.options', "--tags ${tags}"
+    }
+
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        showStandardStreams = false
+    }
+
+    // Ensure Cucumber JSON output is produced
+    outputs.upToDateWhen { false }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Cucumber Master HTML Report task
+// Run: ./gradlew cucumberReport  (after tests have generated JSON files)
+// ─────────────────────────────────────────────────────────────────────────────
+task cucumberReport {
+    group = 'Reporting'
+    description = 'Generates Cucumber master HTML report from Karate JSON output'
+
+    doLast {
+        def jsonDir  = file("${buildDir}/karate-reports")
+        def htmlDir  = file("${buildDir}/cucumber-html-reports")
+
+        if (!jsonDir.exists()) {
+            println "No Karate JSON reports found at ${jsonDir}. Run tests first."
+            return
+        }
+
+        def jsonFiles = fileTree(dir: jsonDir, includes: ['**/*.json']).files.toList()
+        if (jsonFiles.isEmpty()) {
+            println "No JSON files found in ${jsonDir}."
+            return
+        }
+
+        htmlDir.mkdirs()
+
+        // Use Cucumber-Reporting via reflection so no compile-scope dep is needed
+        def cl = Thread.currentThread().contextClassLoader
+        def configClass = cl.loadClass('net.masterthought.cucumber.Configuration')
+        def reportClass = cl.loadClass('net.masterthought.cucumber.ReportBuilder')
+
+        def config = configClass
+            .getConstructor(File, String)
+            .newInstance(htmlDir, 'Platzi API QA Automation')
+
+        def builder = reportClass
+            .getConstructor(List, configClass)
+            .newInstance(jsonFiles.collect { it.absolutePath }, config)
+
+        builder.generateReports()
+        println "Cucumber HTML report generated at: ${htmlDir}/overview-features.html"
+    }
+}
+
+// Auto-generate report after tests
+test.finalizedBy cucumberReport
